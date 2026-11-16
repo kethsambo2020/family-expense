@@ -1017,33 +1017,34 @@ function SummaryCard({ label, value, color, icon, note }) {
    RECORD PAGE  (list + add/edit like the original app)
    ========================================================================= */
 function RecordPage({ t, lang, grouped, allCategories, entries, filterMonth, setFilterMonth, filterYear, setFilterYear, years, users, filterUser, setFilterUser, onAdd, onEdit, onDeleteRequest }) {
-  // Category filter: the dropdown lists every category that has at least one
-  // recorded entry (any month/year/member), so it stays stable while the
-  // month / year / member filters change. The chosen category is applied on
-  // top of those filters.
+  // Category filter: the dropdown lists the MAIN categories only (Income plus
+  // the expense tabs used when recording: Saving, Entertainment, Liability,
+  // Household, Vehicle, Health, Kid). Picking one shows every entry whose
+  // category belongs to that main category, on top of the month / year /
+  // member filters.
   const [filterCategory, setFilterCategory] = useState("all");
 
-  const categoryOptions = useMemo(() => {
-    const seen = new Map();
-    (entries || []).forEach((tx) => {
-      if (!tx.category || seen.has(tx.category)) return;
-      const cat = allCategories.find((c) => c.id === tx.category);
-      const name = cat ? (lang === "kh" ? cat.kh : cat.en) : tx.category;
-      seen.set(tx.category, { id: tx.category, icon: cat ? cat.icon : "•", name });
-    });
-    return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [entries, allCategories, lang]);
+  const categoryOptions = [
+    { id: "income", icon: "💰", name: t("income") },
+    ...EXPENSE_SUBGROUPS.map((g) => ({ id: g.id, icon: g.icon, name: lang === "kh" ? g.kh : g.en })),
+  ];
 
-  // If the selected category no longer exists (e.g. its last entry was deleted), fall back to "all".
+  // Which main category an entry belongs to (falls back on the entry type if its category was deleted).
+  const mainGroupOf = (tx) => {
+    const cat = allCategories.find((c) => c.id === tx.category);
+    if (cat) return categoryTabId(cat);
+    return tx.type === "income" ? "income" : "entertainment";
+  };
+
   const activeCategory = categoryOptions.some((o) => o.id === filterCategory) ? filterCategory : "all";
   const activeOption = categoryOptions.find((o) => o.id === activeCategory) || null;
 
   const shownGrouped = useMemo(() => {
     if (activeCategory === "all") return grouped;
     return grouped
-      .map(([date, txs]) => [date, txs.filter((tx) => tx.category === activeCategory)])
+      .map(([date, txs]) => [date, txs.filter((tx) => mainGroupOf(tx) === activeCategory)])
       .filter(([, txs]) => txs.length > 0);
-  }, [grouped, activeCategory]);
+  }, [grouped, activeCategory, allCategories]);
 
   // Count and totals for the chosen category within the current month/year/member filters.
   const categoryStats = useMemo(() => {
