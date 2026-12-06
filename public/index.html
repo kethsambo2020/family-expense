@@ -244,6 +244,21 @@ const T = {
   navRecord: { en: "Record", kh: "កត់ត្រា" },
   navAccounts: { en: "Accounts", kh: "គណនី" },
   navSavings: { en: "Savings", kh: "ការសន្សំ" },
+  navBudget: { en: "Budget plan", kh: "គម្រោងថវិកា" },
+  budgetCategory: { en: "Category", kh: "ចំណាត់ថ្នាក់" },
+  budgetPlan: { en: "Plan", kh: "គម្រោង" },
+  budgetActual: { en: "Actual", kh: "ជាក់ស្តែង" },
+  budgetCompare: { en: "Comparison", kh: "ប្រៀបធៀប" },
+  budgetRemaining: { en: "Remaining", kh: "នៅសល់" },
+  budgetOver: { en: "Over budget", kh: "លើសគម្រោង" },
+  budgetShort: { en: "Still to save", kh: "នៅខ្វះ" },
+  budgetMet: { en: "Target met", kh: "ដល់គោលដៅ" },
+  budgetSpending: { en: "Monthly spending", kh: "ចំណាយប្រចាំខែ" },
+  budgetSaving: { en: "Savings", kh: "ការសន្សំ" },
+  budgetTotal: { en: "Total", kh: "សរុប" },
+  budgetUnassigned: { en: "Not assigned to a sub-category", kh: "មិនទាន់បែងចែក sub" },
+  budgetOther: { en: "Other (not in the plan)", kh: "ផ្សេងៗ (មិនមានក្នុងគម្រោង)" },
+  budgetNote: { en: "Monthly plan from Saving Plan 2027 · all family members", kh: "គម្រោងប្រចាំខែ ពី Saving Plan 2027 · សមាជិកគ្រួសារទាំងអស់" },
   savingsGoals: { en: "Savings records", kh: "កំណត់ត្រាការសន្សំ" },
   newSavingsGoal: { en: "New savings record", kh: "កត់ត្រាការសន្សំថ្មី" },
   editSavingsGoal: { en: "Edit savings record", kh: "កែសម្រួលការសន្សំ" },
@@ -594,6 +609,9 @@ function App() {
               onAdd={openAdd} onEdit={openEdit} onDeleteRequest={setConfirmDeleteId}
             />
           )}
+          {page === "budget" && (
+            <BudgetPage t={t} lang={lang} entries={entries} allCategories={allCategories} years={years} />
+          )}
           {page === "accounts" && currentUser.role === "admin" && (
             <AccountsPage
               lang={lang} t={t} users={users}
@@ -669,6 +687,7 @@ function Sidebar({ lang, t, page, setPage, currentUser }) {
   const items = [
     { id: "home", icon: "🏠", label: t("navHome") },
     { id: "record", icon: "🧾", label: t("navRecord") },
+    { id: "budget", icon: "📋", label: t("navBudget") },
     { id: "savings", icon: "🐷", label: t("navSavings") },
   ];
   if (currentUser.role === "admin") items.push({ id: "accounts", icon: "👥", label: t("navAccounts") });
@@ -703,7 +722,7 @@ function Sidebar({ lang, t, page, setPage, currentUser }) {
 }
 
 function TopBar({ lang, setLang, t, page, currentUser, onLogout }) {
-  const titleKey = page === "home" ? "navHome" : page === "record" ? "navRecord" : page === "savings" ? "navSavings" : "navAccounts";
+  const titleKey = page === "home" ? "navHome" : page === "record" ? "navRecord" : page === "budget" ? "navBudget" : page === "savings" ? "navSavings" : "navAccounts";
   return (
     <header className="sticky top-0 z-10 px-4 md:px-8 py-4 flex items-center justify-between" style={{ background: "#FAF7F0", borderBottom: "1px solid #E8E0CE" }}>
       <div>
@@ -1222,6 +1241,252 @@ function RecordPage({ t, lang, grouped, allCategories, entries, filterMonth, set
           </div>
         ))
       )}
+    </div>
+  );
+}
+
+/* =========================================================================
+   BUDGET PLAN PAGE  (monthly plan vs actual money-out, from "Saving Plan 2027")
+   Plan amounts are USD per month and apply to every month. To change a plan
+   amount, edit the numbers in the two lists below.
+   ========================================================================= */
+// Main categories without sub-categories (plan per month).
+const BUDGET_MAIN_PLAN = [
+  { id: "mom", plan: 400 },
+  { id: "vehicle", plan: 100 },
+  { id: "wife", plan: 100 },
+  { id: "liability", plan: 80 },
+  { id: "household", plan: 50 },
+  { id: "kid", plan: 70 },
+  { id: "nisa", plan: 50 },
+  { id: "entertainment", plan: 50 },
+];
+// Sub-categories of the two saving mains (plan per month).
+const BUDGET_SUB_PLAN = {
+  sinking: [
+    { id: "sub_school_yearly", plan: 160 },
+    { id: "sub_car_care", plan: 20 },
+    { id: "sub_ucmas", plan: 40 },
+  ],
+  capitalize: [
+    { id: "sub_emergency", plan: 200 },
+    { id: "sub_smart_kid", plan: 38 },
+    { id: "sub_trip_saving", plan: 30 },
+    { id: "sub_health_saving", plan: 32 },
+    { id: "sub_invest", plan: 100 },
+    { id: "sub_wealth", plan: 480 },
+  ],
+};
+
+function BudgetPage({ t, lang, entries, allCategories, years }) {
+  const now = new Date();
+  const [month, setMonth] = useState(now.getMonth());
+  const [year, setYear] = useState(now.getFullYear());
+  const yearOptions = Array.from(new Set([...(years || []), now.getFullYear(), now.getFullYear() + 1, year])).sort();
+  const r2 = (n) => Math.round(n * 100) / 100;
+
+  const data = useMemo(() => {
+    const catById = new Map(allCategories.map((c) => [c.id, c]));
+    const byCat = new Map();
+    const byTab = new Map();
+    let totalActual = 0;
+    entries.forEach((tx) => {
+      if (tx.type !== "expense") return;
+      if (tx.currency && tx.currency !== "USD") return;
+      const d = new Date(tx.date);
+      if (d.getMonth() !== month || d.getFullYear() !== year) return;
+      const amt = Number(tx.amount);
+      totalActual += amt;
+      byCat.set(tx.category, (byCat.get(tx.category) || 0) + amt);
+      const tab = categoryTabId(catById.get(tx.category));
+      byTab.set(tab, (byTab.get(tab) || 0) + amt);
+    });
+
+    const nameOf = (o) => (lang === "kh" ? o.kh : o.en);
+    const groupOf = (id) => EXPENSE_SUBGROUPS.find((g) => g.id === id);
+
+    // Money-out mains without subs
+    const spendRows = BUDGET_MAIN_PLAN.map((p) => {
+      const g = groupOf(p.id);
+      return { key: p.id, icon: g.icon, label: nameOf(g), plan: p.plan, actual: r2(byTab.get(p.id) || 0) };
+    });
+
+    // The two saving mains with their subs
+    const savingGroups = ["sinking", "capitalize"].map((gid) => {
+      const g = groupOf(gid);
+      const planned = BUDGET_SUB_PLAN[gid];
+      const plannedIds = new Set(planned.map((p) => p.id));
+      const rows = planned.map((p) => {
+        const c = catById.get(p.id);
+        return { key: p.id, icon: c ? c.icon : "•", label: c ? nameOf(c) : p.id, plan: p.plan, actual: r2(byCat.get(p.id) || 0) };
+      });
+      // custom subs the family added later (only shown once they have spending)
+      allCategories.forEach((c) => {
+        if (categoryTabId(c) === gid && !c.isMain && !plannedIds.has(c.id) && (byCat.get(c.id) || 0) > 0) {
+          rows.push({ key: c.id, icon: c.icon, label: nameOf(c), plan: 0, actual: r2(byCat.get(c.id)) });
+        }
+      });
+      // money recorded straight on the main (older records)
+      const listed = rows.reduce((sum, r) => sum + r.actual, 0);
+      const rest = r2((byTab.get(gid) || 0) - listed);
+      if (rest > 0.004) rows.push({ key: gid + "_rest", icon: "•", label: t("budgetUnassigned"), plan: 0, actual: rest });
+      return {
+        id: gid, icon: g.icon, label: nameOf(g), rows,
+        plan: rows.reduce((sum, r) => sum + r.plan, 0),
+        actual: r2(rows.reduce((sum, r) => sum + r.actual, 0)),
+      };
+    });
+
+    const spendPlan = spendRows.reduce((sum, r) => sum + r.plan, 0);
+    const spendActual = r2(spendRows.reduce((sum, r) => sum + r.actual, 0));
+    const savePlan = savingGroups.reduce((sum, g) => sum + g.plan, 0);
+    const saveActual = r2(savingGroups.reduce((sum, g) => sum + g.actual, 0));
+    // money-out that belongs to none of the planned rows (e.g. old categories)
+    const other = r2(totalActual - spendActual - saveActual);
+    return { spendRows, savingGroups, spendPlan, spendActual, savePlan, saveActual, other };
+  }, [entries, allCategories, month, year, lang]);
+
+  // Comparison for one row. Spending: staying under plan is good.
+  // Saving: reaching the plan is good.
+  function compare(plan, actual, kind) {
+    const diff = r2(plan - actual);
+    if (kind === "saving") {
+      if (diff > 0.004) return { amount: fmt(diff, "USD"), label: t("budgetShort"), color: "#C89B3C" };
+      return { amount: diff < -0.004 ? "+" + fmt(-diff, "USD") : "", label: t("budgetMet"), color: "#3F7D5C" };
+    }
+    if (diff < -0.004) return { amount: fmt(-diff, "USD"), label: t("budgetOver"), color: "#B5443C" };
+    return { amount: fmt(diff, "USD"), label: t("budgetRemaining"), color: "#3F7D5C" };
+  }
+
+  function exportBudget() {
+    const H = { c: t("budgetCategory"), p: t("budgetPlan"), a: t("budgetActual"), d: t("budgetCompare") };
+    const line = (label, plan, actual, kind) => {
+      const diff = r2(plan - actual);
+      return { [H.c]: label, [H.p]: plan, [H.a]: actual, [H.d]: kind === "saving" ? -diff : diff };
+    };
+    const rows = [];
+    data.spendRows.forEach((r) => rows.push(line(r.label, r.plan, r.actual, "spend")));
+    data.savingGroups.forEach((g) => {
+      g.rows.forEach((r) => rows.push(line(g.label + " › " + r.label, r.plan, r.actual, "saving")));
+    });
+    if (data.other > 0.004) rows.push(line(t("budgetOther"), 0, data.other, "spend"));
+    rows.push(line(t("budgetTotal"), data.spendPlan + data.savePlan, r2(data.spendActual + data.saveActual + Math.max(data.other, 0)), "spend"));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Budget");
+    XLSX.writeFile(wb, "family-budget-" + year + "-" + String(month + 1).padStart(2, "0") + ".xlsx");
+  }
+
+  const COLS = "grid grid-cols-[minmax(0,1fr)_56px_64px_92px] gap-x-2 items-center";
+
+  function Row({ r, kind, indent }) {
+    const c = compare(r.plan, r.actual, kind);
+    const pct = r.plan > 0 ? Math.min(100, Math.round((r.actual / r.plan) * 100)) : 0;
+    const barColor = kind === "saving"
+      ? (r.actual >= r.plan ? "#3F7D5C" : "#C89B3C")
+      : (r.actual > r.plan ? "#B5443C" : (r.plan > 0 && r.actual / r.plan >= 0.9 ? "#C89B3C" : "#3F7D5C"));
+    return (
+      <div className={COLS + " px-3 py-2.5"} style={{ borderTop: "1px solid #F3EEDE" }}>
+        <div className="min-w-0" style={{ paddingLeft: indent ? 12 : 0 }}>
+          <div className="text-xs font-medium leading-snug" style={{ color: "#1F2A24" }}>{r.icon} {r.label}</div>
+          {r.plan > 0 && (
+            <div className="h-1 rounded-full mt-1.5" style={{ background: "#F0ECE0" }}>
+              <div className="h-1 rounded-full" style={{ width: pct + "%", background: barColor }} />
+            </div>
+          )}
+        </div>
+        <div className="text-xs mono text-right" style={{ color: "#5B5344" }}>{fmt(r.plan, "USD")}</div>
+        <div className="text-xs mono text-right font-semibold" style={{ color: "#1F2A24" }}>{fmt(r.actual, "USD")}</div>
+        <div className="text-right">
+          {c.amount && <div className="text-xs mono font-semibold" style={{ color: c.color }}>{c.amount}</div>}
+          <div className="text-[9px]" style={{ color: c.color }}>{c.label}</div>
+        </div>
+      </div>
+    );
+  }
+
+  function SubTotal({ label, plan, actual, kind }) {
+    const c = compare(plan, actual, kind);
+    return (
+      <div className={COLS + " px-3 py-2.5"} style={{ background: "#FAF7F0", borderTop: "1px solid #E8E0CE" }}>
+        <div className="text-xs font-bold" style={{ color: "#1F2A24" }}>{label}</div>
+        <div className="text-xs mono text-right font-bold" style={{ color: "#5B5344" }}>{fmt(plan, "USD")}</div>
+        <div className="text-xs mono text-right font-bold" style={{ color: "#1F2A24" }}>{fmt(actual, "USD")}</div>
+        <div className="text-right">
+          {c.amount && <div className="text-xs mono font-bold" style={{ color: c.color }}>{c.amount}</div>}
+          <div className="text-[9px] font-semibold" style={{ color: c.color }}>{c.label}</div>
+        </div>
+      </div>
+    );
+  }
+
+  const spendCmp = compare(data.spendPlan, data.spendActual, "spend");
+  const saveCmp = compare(data.savePlan, data.saveActual, "saving");
+  const selStyle = { background: "#FFFFFF", border: "1px solid #E8E0CE", color: "#1F2A24" };
+
+  return (
+    <div className="space-y-4 pb-20">
+      <div className="flex flex-wrap gap-2 items-center">
+        <select value={month} onChange={(e) => setMonth(Number(e.target.value))}
+          className="px-3 py-2 rounded-xl text-xs font-medium outline-none" style={selStyle}>
+          {MONTHS.map((m, i) => <option key={i} value={i}>{lang === "kh" ? m.kh : m.en}</option>)}
+        </select>
+        <select value={year} onChange={(e) => setYear(Number(e.target.value))}
+          className="px-3 py-2 rounded-xl text-xs font-medium outline-none" style={selStyle}>
+          {yearOptions.map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+        <button type="button" onClick={exportBudget}
+          className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+          style={{ background: "#FFFFFF", border: "1px solid #E8E0CE", color: "#217346" }}>
+          📊 {t("exportExcel")}
+        </button>
+      </div>
+      <p className="text-[11px]" style={{ color: "#9C9280" }}>{t("budgetNote")}</p>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {[
+          { title: t("budgetSpending"), plan: data.spendPlan, actual: data.spendActual, cmp: spendCmp },
+          { title: t("budgetSaving"), plan: data.savePlan, actual: data.saveActual, cmp: saveCmp },
+        ].map((card) => (
+          <div key={card.title} className="rounded-2xl p-4" style={{ background: "#FFFFFF", border: "1px solid #EFE9D8" }}>
+            <div className="text-xs font-semibold mb-2" style={{ color: "#5B5344" }}>{card.title}</div>
+            <div className="flex items-end justify-between gap-2">
+              <div>
+                <div className="text-[10px]" style={{ color: "#9C9280" }}>{t("budgetActual")} / {t("budgetPlan")}</div>
+                <div className="text-base font-bold mono" style={{ color: "#1F2A24" }}>{fmt(card.actual, "USD")} <span className="text-xs font-medium" style={{ color: "#9C9280" }}>/ {fmt(card.plan, "USD")}</span></div>
+              </div>
+              <div className="text-right">
+                {card.cmp.amount && <div className="text-sm font-bold mono" style={{ color: card.cmp.color }}>{card.cmp.amount}</div>}
+                <div className="text-[10px] font-semibold" style={{ color: card.cmp.color }}>{card.cmp.label}</div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-2xl overflow-hidden" style={{ background: "#FFFFFF", border: "1px solid #EFE9D8" }}>
+        <div className={COLS + " px-3 py-2.5"} style={{ background: "#F3EEDE" }}>
+          <div className="text-[10px] font-bold" style={{ color: "#5B5344" }}>{t("budgetCategory")}</div>
+          <div className="text-[10px] font-bold text-right" style={{ color: "#5B5344" }}>{t("budgetPlan")}</div>
+          <div className="text-[10px] font-bold text-right" style={{ color: "#5B5344" }}>{t("budgetActual")}</div>
+          <div className="text-[10px] font-bold text-right" style={{ color: "#5B5344" }}>{t("budgetCompare")}</div>
+        </div>
+
+        {data.spendRows.map((r) => <Row key={r.key} r={r} kind="spend" />)}
+        <SubTotal label={t("budgetSpending")} plan={data.spendPlan} actual={data.spendActual} kind="spend" />
+
+        {data.savingGroups.map((g) => (
+          <div key={g.id}>
+            <div className="px-3 py-2 text-xs font-bold" style={{ background: "#FBF6E4", color: "#3A2E0A", borderTop: "1px solid #E8E0CE" }}>{g.icon} {g.label}</div>
+            {g.rows.map((r) => <Row key={r.key} r={r} kind="saving" indent />)}
+            <SubTotal label={g.label} plan={g.plan} actual={g.actual} kind="saving" />
+          </div>
+        ))}
+
+        {data.other > 0.004 && (
+          <Row r={{ key: "other", icon: "•", label: t("budgetOther"), plan: 0, actual: data.other }} kind="spend" />
+        )}
+      </div>
     </div>
   );
 }
