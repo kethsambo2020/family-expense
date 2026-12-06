@@ -58,6 +58,7 @@ const CATEGORIES = [
   // ── Money-out MAIN categories ──
   // Mains WITHOUT sub-categories: the main category itself is what gets recorded.
   { id: "m_mom", icon: "👩", en: "Monthly for Mom", kh: "ចំណាយសម្រាប់ម៉ាក់ប្រចាំខែ", color: "#C14B6B", group: "expense", sub: "mom", isMain: true },
+  { id: "m_wife", icon: "👰", en: "Monthly for wife", kh: "ចំណាយសម្រាប់ប្រពន្ធប្រចាំខែ", color: "#B0558A", group: "expense", sub: "wife", isMain: true },
   { id: "m_vehicle", icon: "⛽", en: "Monthly car fuel", kh: "សាំងឡានប្រចាំខែ", color: "#8B5E34", group: "expense", sub: "vehicle", isMain: true },
   { id: "m_liability", icon: "💳", en: "Debt repayment", kh: "សងបំណុល", color: "#4A5C8A", group: "expense", sub: "liability", isMain: true },
   { id: "m_household", icon: "🏠", en: "Monthly household items", kh: "ចំណាយសម្ភារៈក្នុងផ្ទះប្រចាំខែ", color: "#6B4E9B", group: "expense", sub: "household", isMain: true },
@@ -125,6 +126,7 @@ const CATEGORIES = [
 //    when recording, and only appear in filters if old records still use them.
 const EXPENSE_SUBGROUPS = [
   { id: "mom", icon: "👩", en: "Monthly for Mom", kh: "ចំណាយសម្រាប់ម៉ាក់ប្រចាំខែ" },
+  { id: "wife", icon: "👰", en: "Monthly for wife", kh: "ចំណាយសម្រាប់ប្រពន្ធប្រចាំខែ" },
   { id: "vehicle", icon: "⛽", en: "Monthly car fuel", kh: "សាំងឡានប្រចាំខែ" },
   { id: "liability", icon: "💳", en: "Debt repayment", kh: "សងបំណុល" },
   { id: "household", icon: "🏠", en: "Monthly household items", kh: "ចំណាយសម្ភារៈក្នុងផ្ទះប្រចាំខែ" },
@@ -155,12 +157,13 @@ function categoryTabId(cat) {
   if (cat.group === "expense") return cat.sub || "entertainment";
   if (cat.id && cat.id.startsWith("custom_")) {
     const parts = cat.id.split("_");
-    const knownTabs = ["income", "saving", "entertainment", "liability", "household", "vehicle", "health", "kid", "mom", "nisa", "sinking", "capitalize"];
+    const knownTabs = ["income", "saving", "entertainment", "liability", "household", "vehicle", "health", "kid", "mom", "wife", "nisa", "sinking", "capitalize"];
     if (parts.length >= 3 && knownTabs.includes(parts[1])) return parts[1];
   }
   const text = ((cat.en || "") + " " + (cat.kh || "")).toLowerCase();
   const rules = [
     { tab: "mom", keys: ["ម៉ាក់", "mom"] },
+    { tab: "wife", keys: ["ប្រពន្ធ", "wife"] },
     { tab: "nisa", keys: ["នីសា", "nisa"] },
     { tab: "saving", keys: ["saving", "សន្សំ"] },
     { tab: "kid", keys: ["កូន", "កុមារ", "kid", "child", "សិស្ស", "សាលារៀន", "school"] },
@@ -309,12 +312,16 @@ function saveLocal(key, value) {
 /* =========================================================================
    EXPORT: Excel (.xlsx)
    ========================================================================= */
-function exportToExcel(filtered, allCategories, lang, t) {
+// fileLabel (optional, plain ASCII) is added to the file name, e.g. the main category that was filtered.
+function exportToExcel(filtered, allCategories, lang, t, fileLabel) {
   const rows = filtered.map((tx) => {
     const cat = allCategories.find((c) => c.id === tx.category);
+    const mainGroup = tx.type === "income" ? null : EXPENSE_SUBGROUPS.find((g) => g.id === categoryTabId(cat));
+    const mainLabel = tx.type === "income" ? t("moneyIn") : (mainGroup ? (lang === "kh" ? mainGroup.kh : mainGroup.en) : "");
     return {
       [t("date")]: formatDateDisplay(tx.date),
       [lang === "kh" ? "ប្រភេទ" : "Type"]: tx.type === "income" ? t("income") : t("expense"),
+      [lang === "kh" ? "ចំណាត់ថ្នាក់ធំ" : "Main category"]: mainLabel,
       [t("category")]: cat ? (lang === "kh" ? cat.kh : cat.en) : tx.category,
       [t("amount")]: tx.amount,
       Currency: tx.currency,
@@ -326,7 +333,7 @@ function exportToExcel(filtered, allCategories, lang, t) {
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Entries");
-  XLSX.writeFile(wb, "family-ledger-" + todayISO() + ".xlsx");
+  XLSX.writeFile(wb, "family-ledger-" + (fileLabel ? fileLabel + "-" : "") + todayISO() + ".xlsx");
 }
 
 /* =========================================================================
@@ -1131,6 +1138,12 @@ function RecordPage({ t, lang, grouped, allCategories, entries, filterMonth, set
           <option value="all">{t("all")} · {t("category")}</option>
           {categoryOptions.map((o) => <option key={o.id} value={o.id}>{o.icon} {o.name}</option>)}
         </select>
+        <button type="button" disabled={shownGrouped.length === 0}
+          onClick={() => exportToExcel(shownGrouped.flatMap(([, txs]) => txs), allCategories, lang, t, activeCategory === "all" ? "all" : activeCategory)}
+          className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+          style={{ background: "#FFFFFF", border: "1px solid #E8E0CE", color: "#217346", opacity: shownGrouped.length === 0 ? 0.45 : 1 }}>
+          📊 {t("exportExcel")}
+        </button>
         <button onClick={onAdd} className="ml-auto px-4 py-2 rounded-xl text-xs font-semibold text-white active:scale-95 transition" style={{ background: "#1B4B43" }}>
           + {t("newRecordButton")}
         </button>
