@@ -55,9 +55,35 @@ const CATEGORIES = [
   { id: "business", icon: "💼", en: "Business income", kh: "ចំណូលអាជីវកម្ម", color: "#2F6B4F", group: "income" },
   { id: "other_income", icon: "💰", en: "Other income", kh: "ចំណូលផ្សេងៗ", color: "#3F7D5C", group: "income" },
 
-  // ── Saving ──
-  { id: "sinking_fund", icon: "📈", en: "Sinking fund", kh: "ទីវាការសម្រាប់ចំណាយ", color: "#C89B3C", group: "saving" },
-  { id: "saving_capitalize", icon: "🏦", en: "Saving for capitalize", kh: "ប្រាក់សន្សំសុទ្ធ", color: "#C89B3C", group: "saving" },
+  // ── Money-out MAIN categories ──
+  // Mains WITHOUT sub-categories: the main category itself is what gets recorded.
+  { id: "m_mom", icon: "👩", en: "Monthly for Mom", kh: "ចំណាយសម្រាប់ម៉ាក់ប្រចាំខែ", color: "#C14B6B", group: "expense", sub: "mom", isMain: true },
+  { id: "m_vehicle", icon: "⛽", en: "Monthly car fuel", kh: "សាំងឡានប្រចាំខែ", color: "#8B5E34", group: "expense", sub: "vehicle", isMain: true },
+  { id: "m_liability", icon: "💳", en: "Debt repayment", kh: "សងបំណុល", color: "#4A5C8A", group: "expense", sub: "liability", isMain: true },
+  { id: "m_household", icon: "🏠", en: "Monthly household items", kh: "ចំណាយសម្ភារៈក្នុងផ្ទះប្រចាំខែ", color: "#6B4E9B", group: "expense", sub: "household", isMain: true },
+  { id: "m_kid", icon: "🧒", en: "Kids (care, food, supplies & others)", kh: "ចំណាយសម្រាប់កូន (លំហែទាំ អាហារ សម្ភារៈ និងផ្សេងៗ)", color: "#2E6B8A", group: "expense", sub: "kid", isMain: true },
+  { id: "m_nisa", icon: "🤝", en: "Nisa expenses", kh: "ចំណាយទៅនីសា", color: "#B0793C", group: "expense", sub: "nisa", isMain: true },
+  { id: "m_entertainment", icon: "🎉", en: "Entertainment", kh: "ចំណាយការកំសាន្ត", color: "#B5443C", group: "expense", sub: "entertainment", isMain: true },
+
+  // Mains WITH sub-categories (the main itself is not selectable; one of its subs is).
+  // The two ids below already existed, so old records keep working.
+  { id: "sinking_fund", icon: "📈", en: "Saving for expenses", kh: "សន្សំសម្រាប់ចំណាយ", color: "#C89B3C", group: "expense", sub: "sinking", isMain: true },
+  { id: "saving_capitalize", icon: "🏦", en: "Net saving", kh: "សន្សំសុទ្ធ", color: "#2F6B4F", group: "expense", sub: "capitalize", isMain: true },
+
+  // Subs of "Saving for expenses"
+  { id: "sub_school_yearly", icon: "🎓", en: "Kids' school fee (yearly)", kh: "បង់ថ្លៃសាលាកូនប្រចាំឆ្នាំ", color: "#C89B3C", group: "expense", sub: "sinking" },
+  { id: "sub_car_care", icon: "🔧", en: "Car maintenance", kh: "ថែទាំឡាន", color: "#C89B3C", group: "expense", sub: "sinking" },
+  { id: "sub_ucmas", icon: "🧮", en: "Kids' UCMAS school fee", kh: "បង់សាលាកូន UCMAS", color: "#C89B3C", group: "expense", sub: "sinking" },
+
+  // Subs of "Net saving"
+  { id: "sub_emergency", icon: "🛟", en: "Emergency budget plan", kh: "គម្រោងថវិកា គ្រាអាសន្ន", color: "#2F6B4F", group: "expense", sub: "capitalize" },
+  { id: "sub_smart_kid", icon: "🧸", en: "Smart kid account", kh: "គណនីក្មេងឆ្លាត", color: "#2F6B4F", group: "expense", sub: "capitalize" },
+  { id: "sub_trip_saving", icon: "🌴", en: "Saving for trips", kh: "សន្សំ សម្រាប់ដំណើរកំសាន្ត", color: "#2F6B4F", group: "expense", sub: "capitalize" },
+  { id: "sub_health_saving", icon: "🏥", en: "Saving for health", kh: "សន្សំ សម្រាប់សុខភាព", color: "#2F6B4F", group: "expense", sub: "capitalize" },
+  { id: "sub_invest", icon: "📊", en: "Saving for investment", kh: "សន្សំ សម្រាប់វិនិយោគ", color: "#2F6B4F", group: "expense", sub: "capitalize" },
+  { id: "sub_wealth", icon: "💎", en: "Wealth-building saving", kh: "សន្សំបង្កើនទ្រព្យ", color: "#2F6B4F", group: "expense", sub: "capitalize" },
+
+  // ── OLD categories (kept so existing records still show correctly; no longer offered when recording) ──
 
   // ── Expense > Entertainment ──
   { id: "food_outside", icon: "🍔", en: "Food outside", kh: "ម្ហូបអាហារខាងក្រៅ", color: "#B5443C", group: "expense", sub: "entertainment" },
@@ -92,17 +118,28 @@ const CATEGORIES = [
   { id: "other", icon: "•••", en: "Other", kh: "ផ្សេងៗ", color: "#5B6B63", group: "expense", sub: "entertainment" },
 ];
 
-// Sub-category tabs shown when recording an expense (Saving is included here
-// since saving money is also money leaving day-to-day spending).
+// MAIN categories for money out (expense), in the order shown when recording.
+//  - hasSubs: true  → the main has sub-categories; one of them must be chosen.
+//  - no hasSubs     → the main category itself is recorded (no sub list).
+//  - legacy: true   → old groups from before this restructure. They are NOT offered
+//    when recording, and only appear in filters if old records still use them.
 const EXPENSE_SUBGROUPS = [
-  { id: "saving", icon: "🐷", en: "Saving", kh: "សន្សំ" },
-  { id: "entertainment", icon: "🎉", en: "Entertainment", kh: "ការកំសាន្ត" },
-  { id: "liability", icon: "💳", en: "Liability", kh: "បំណុល" },
-  { id: "household", icon: "🏠", en: "Household", kh: "ចំណាយប្រើប្រាស់ក្នុងផ្ទះ" },
-  { id: "vehicle", icon: "🚗", en: "Vehicle", kh: "យានយន្ត" },
-  { id: "health", icon: "⚕️", en: "Health", kh: "សុខភាព" },
-  { id: "kid", icon: "🧒", en: "Kid expense", kh: "ចំណាយសម្រាប់កូន" },
+  { id: "mom", icon: "👩", en: "Monthly for Mom", kh: "ចំណាយសម្រាប់ម៉ាក់ប្រចាំខែ" },
+  { id: "vehicle", icon: "⛽", en: "Monthly car fuel", kh: "សាំងឡានប្រចាំខែ" },
+  { id: "liability", icon: "💳", en: "Debt repayment", kh: "សងបំណុល" },
+  { id: "household", icon: "🏠", en: "Monthly household items", kh: "ចំណាយសម្ភារៈក្នុងផ្ទះប្រចាំខែ" },
+  { id: "kid", icon: "🧒", en: "Kids (care, food, supplies & others)", kh: "ចំណាយសម្រាប់កូន (លំហែទាំ អាហារ សម្ភារៈ និងផ្សេងៗ)" },
+  { id: "nisa", icon: "🤝", en: "Nisa expenses", kh: "ចំណាយទៅនីសា" },
+  { id: "entertainment", icon: "🎉", en: "Entertainment", kh: "ចំណាយការកំសាន្ត" },
+  { id: "sinking", icon: "📈", en: "Saving for expenses", kh: "សន្សំសម្រាប់ចំណាយ", hasSubs: true },
+  { id: "capitalize", icon: "🏦", en: "Net saving", kh: "សន្សំសុទ្ធ", hasSubs: true },
+  // old groups
+  { id: "saving", icon: "🐷", en: "Saving (old)", kh: "សន្សំ (ចាស់)", legacy: true },
+  { id: "health", icon: "⚕️", en: "Health (old)", kh: "សុខភាព (ចាស់)", legacy: true },
 ];
+
+// Tabs whose entries are savings (so the form offers to also log them on the Savings page).
+const SAVING_TABS = ["sinking", "capitalize", "saving"];
 
 // Determines which tab (income / saving / expense-sub) a category belongs to.
 // New categories carry an explicit `group`/`sub`. Custom categories created
@@ -118,11 +155,13 @@ function categoryTabId(cat) {
   if (cat.group === "expense") return cat.sub || "entertainment";
   if (cat.id && cat.id.startsWith("custom_")) {
     const parts = cat.id.split("_");
-    const knownTabs = ["income", "saving", "entertainment", "liability", "household", "vehicle", "health", "kid"];
+    const knownTabs = ["income", "saving", "entertainment", "liability", "household", "vehicle", "health", "kid", "mom", "nisa", "sinking", "capitalize"];
     if (parts.length >= 3 && knownTabs.includes(parts[1])) return parts[1];
   }
   const text = ((cat.en || "") + " " + (cat.kh || "")).toLowerCase();
   const rules = [
+    { tab: "mom", keys: ["ម៉ាក់", "mom"] },
+    { tab: "nisa", keys: ["នីសា", "nisa"] },
     { tab: "saving", keys: ["saving", "សន្សំ"] },
     { tab: "kid", keys: ["កូន", "កុមារ", "kid", "child", "សិស្ស", "សាលារៀន", "school"] },
     { tab: "vehicle", keys: ["ឡាន", "car", "សាំង", "fuel", "gas", "ម៉ូតូ", "moto", "vehicle", "រថយន្ត"] },
@@ -150,8 +189,10 @@ const T = {
   appSubtitle: { en: "Income & expense tracker", kh: "កំណត់ត្រាចំណូល-ចំណាយ" },
   income: { en: "Income", kh: "ចំណូល" },
   expense: { en: "Expense", kh: "ចំណាយ" },
+  moneyIn: { en: "Money in", kh: "លុយចូល" },
+  moneyOut: { en: "Money out", kh: "លុយចេញ" },
   balance: { en: "Balance", kh: "សមតុល្យ" },
-  addEntry: { en: "Add income / expense", kh: "បញ្ចូល ចំណូល-ចំណាយ" },
+  addEntry: { en: "Add money in / out", kh: "បញ្ចូល លុយចូល-លុយចេញ" },
   newRecordButton: { en: "New record", kh: "កត់ត្រាថ្មី" },
   editEntry: { en: "Edit entry", kh: "កែសម្រួលធាតុ" },
   amount: { en: "Amount", kh: "ចំនួនទឹកប្រាក់" },
@@ -798,6 +839,16 @@ function HomePage({ t, lang, entries, filtered, totals, filterMonth, setFilterMo
     return { year, income, expense };
   }, [entries, filterYear, filterUser]);
 
+  // Old (legacy) groups are only offered in the chart filter while old records still use them.
+  const usedExpenseTabs = useMemo(() => {
+    const used = new Set();
+    entries.forEach((tx) => {
+      if (tx.type !== "expense") return;
+      used.add(categoryTabId(allCategories.find((c) => c.id === tx.category)));
+    });
+    return used;
+  }, [entries, allCategories]);
+
   const pieData = useMemo(() => {
     const map = new Map();
     visibleEntries.forEach((tx) => {
@@ -919,7 +970,7 @@ function HomePage({ t, lang, entries, filtered, totals, filterMonth, setFilterMo
               style={{ background: expenseGroupFilter === "all" ? "#1B4B43" : "#FAF7F0", color: expenseGroupFilter === "all" ? "#fff" : "#5B5344" }}>
               {t("all")}
             </button>
-            {EXPENSE_SUBGROUPS.map((g) => (
+            {EXPENSE_SUBGROUPS.filter((g) => !g.legacy || usedExpenseTabs.has(g.id) || expenseGroupFilter === g.id).map((g) => (
               <button key={g.id} onClick={() => setExpenseGroupFilter(g.id)}
                 className="px-2.5 py-1 rounded-full text-[10px] font-medium transition"
                 style={{ background: expenseGroupFilter === g.id ? "#1B4B43" : "#FAF7F0", color: expenseGroupFilter === g.id ? "#fff" : "#5B5344" }}>
@@ -1024,17 +1075,21 @@ function RecordPage({ t, lang, grouped, allCategories, entries, filterMonth, set
   // member filters.
   const [filterCategory, setFilterCategory] = useState("all");
 
-  const categoryOptions = [
-    { id: "income", icon: "💰", name: t("income") },
-    ...EXPENSE_SUBGROUPS.map((g) => ({ id: g.id, icon: g.icon, name: lang === "kh" ? g.kh : g.en })),
-  ];
-
   // Which main category an entry belongs to (falls back on the entry type if its category was deleted).
   const mainGroupOf = (tx) => {
     const cat = allCategories.find((c) => c.id === tx.category);
     if (cat) return categoryTabId(cat);
     return tx.type === "income" ? "income" : "entertainment";
   };
+
+  // Old (legacy) groups are only listed while old records still use them.
+  const usedGroups = new Set((entries || []).map(mainGroupOf));
+  const categoryOptions = [
+    { id: "income", icon: "💰", name: t("moneyIn") },
+    ...EXPENSE_SUBGROUPS
+      .filter((g) => !g.legacy || usedGroups.has(g.id))
+      .map((g) => ({ id: g.id, icon: g.icon, name: lang === "kh" ? g.kh : g.en })),
+  ];
 
   const activeCategory = categoryOptions.some((o) => o.id === filterCategory) ? filterCategory : "all";
   const activeOption = categoryOptions.find((o) => o.id === activeCategory) || null;
@@ -1131,6 +1186,7 @@ function RecordPage({ t, lang, grouped, allCategories, entries, filterMonth, set
             <div className="rounded-2xl overflow-hidden" style={{ background: "#FFFFFF", border: "1px solid #EFE9D8" }}>
               {txs.map((tx, idx) => {
                 const cat = allCategories.find((c) => c.id === tx.category);
+                const parentGroup = cat && !cat.isMain && tx.type === "expense" ? EXPENSE_SUBGROUPS.find((g) => g.id === categoryTabId(cat) && g.hasSubs) : null;
                 return (
                   <button key={tx.id} onClick={() => onEdit(tx)} className="w-full flex items-center gap-3 px-3 py-3 text-left active:bg-[#FAF7F0] transition"
                     style={{ borderTop: idx === 0 ? "none" : "1px solid #F3EEDE" }}>
@@ -1140,7 +1196,7 @@ function RecordPage({ t, lang, grouped, allCategories, entries, filterMonth, set
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium truncate" style={{ color: "#1F2A24" }}>{cat ? (lang === "kh" ? cat.kh : cat.en) : tx.category}</div>
                       <div className="text-[10px] truncate" style={{ color: "#9C9280" }}>
-                        {tx.member ? tx.member + " · " : ""}{tx.createdByName || ""}{tx.note ? " · " + tx.note : ""}
+                        {parentGroup ? (lang === "kh" ? parentGroup.kh : parentGroup.en) + " · " : ""}{tx.member ? tx.member + " · " : ""}{tx.createdByName || ""}{tx.note ? " · " + tx.note : ""}
                       </div>
                     </div>
                     <div className="text-sm font-semibold mono flex-shrink-0" style={{ color: tx.type === "income" ? "#3F7D5C" : "#B5443C" }}>
@@ -1341,15 +1397,36 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
   const [type, setType] = useState(initial?.type || "expense");
   const [amount, setAmount] = useState(initial?.amount ? String(initial.amount) : "");
   const [currency, setCurrency] = useState(initial?.currency || "USD");
+  const initialCat = initial ? allCategories.find((c) => c.id === initial.category) : null;
+
+  // What can be picked for a tab:
+  //  - income: all income categories
+  //  - a main WITH subs: its sub-categories
+  //  - an old (legacy) group: its old categories
+  //  - a main WITHOUT subs: the main itself (so there is nothing else to choose)
+  // When editing a record that uses an old category, that category stays selectable.
+  function selectableCats(tabId) {
+    const inTab = allCategories.filter((c) => categoryTabId(c) === tabId);
+    const group = EXPENSE_SUBGROUPS.find((g) => g.id === tabId);
+    let list;
+    if (tabId === "income" || (group && group.legacy)) list = inTab;
+    else if (group && group.hasSubs) list = inTab.filter((c) => !c.isMain);
+    else list = inTab.filter((c) => c.isMain);
+    if (initialCat && categoryTabId(initialCat) === tabId && !list.some((c) => c.id === initialCat.id)) {
+      list = [...list, initialCat];
+    }
+    return list;
+  }
+
   const [activeGroup, setActiveGroup] = useState(() => {
-    const initialCat = initial ? allCategories.find((c) => c.id === initial.category) : null;
     const tab = initialCat ? categoryTabId(initialCat) : "entertainment";
     return tab === "income" ? "entertainment" : tab;
   });
+  const initialGroupId = initialCat ? categoryTabId(initialCat) : null;
   const [category, setCategory] = useState(() => {
     if (initial?.category) return initial.category;
     const tabId = (initial?.type || "expense") === "income" ? "income" : activeGroup;
-    const list = allCategories.filter((c) => categoryTabId(c) === tabId);
+    const list = selectableCats(tabId);
     return list[0] ? list[0].id : allCategories[0].id;
   });
   const [date, setDate] = useState(initial?.date || todayISO());
@@ -1372,7 +1449,7 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
   // newly active list if the current selection no longer belongs there.
   useEffect(() => {
     const tabId = type === "income" ? "income" : activeGroup;
-    const list = allCategories.filter((c) => categoryTabId(c) === tabId);
+    const list = selectableCats(tabId);
     if (!list.find((c) => c.id === category)) {
       setCategory(list[0] ? list[0].id : allCategories[0].id);
     }
@@ -1387,7 +1464,7 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
     if (initial) return;
     const cat = allCategories.find((c) => c.id === category);
     if (!cat) return;
-    const isSavingCategory = categoryTabId(cat) === "saving";
+    const isSavingCategory = SAVING_TABS.includes(categoryTabId(cat));
     if (isSavingCategory) {
       setLinkSavings(true);
       setAutoDetected(true);
@@ -1405,6 +1482,12 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
       setSavingsLabel(note.trim() || (cat ? (lang === "kh" ? cat.kh : cat.en) : ""));
     }
   }, [note]);
+
+  const currentTab = type === "income" ? "income" : activeGroup;
+  const currentGroup = EXPENSE_SUBGROUPS.find((g) => g.id === activeGroup);
+  // Custom sub-categories can only be added to income and to mains that have subs.
+  const canAddCategory = type === "income" || !!(currentGroup && currentGroup.hasSubs);
+  const showCategoryGrid = canAddCategory || !!(currentGroup && currentGroup.legacy) || selectableCats(currentTab).length > 1;
 
   function openAddCategoryPanel() {
     setEditingCategoryId(null);
@@ -1455,8 +1538,8 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
         </div>
         <div className="px-5 pb-8 space-y-4">
           <div className="flex rounded-xl overflow-hidden" style={{ border: "1px solid #E8E0CE" }}>
-            <button onClick={() => setType("expense")} className="flex-1 py-2.5 text-sm font-semibold" style={{ background: type === "expense" ? "#B5443C" : "#FFFFFF", color: type === "expense" ? "#fff" : "#5B5344" }}>{t("expense")}</button>
-            <button onClick={() => setType("income")} className="flex-1 py-2.5 text-sm font-semibold" style={{ background: type === "income" ? "#3F7D5C" : "#FFFFFF", color: type === "income" ? "#fff" : "#5B5344" }}>{t("income")}</button>
+            <button onClick={() => setType("expense")} className="flex-1 py-2.5 text-sm font-semibold" style={{ background: type === "expense" ? "#B5443C" : "#FFFFFF", color: type === "expense" ? "#fff" : "#5B5344" }}>{t("moneyOut")}</button>
+            <button onClick={() => setType("income")} className="flex-1 py-2.5 text-sm font-semibold" style={{ background: type === "income" ? "#3F7D5C" : "#FFFFFF", color: type === "income" ? "#fff" : "#5B5344" }}>{t("moneyIn")}</button>
           </div>
 
           <div>
@@ -1474,7 +1557,7 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
             <label className="text-xs font-medium mb-1.5 block" style={{ color: "#8A7C56" }}>{t("category")}</label>
             {type === "expense" && (
               <div className="flex flex-wrap gap-1.5 mb-2">
-                {EXPENSE_SUBGROUPS.map((g) => (
+                {EXPENSE_SUBGROUPS.filter((g) => !g.legacy || g.id === initialGroupId).map((g) => (
                   <button key={g.id} onClick={() => setActiveGroup(g.id)} type="button"
                     className="flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition"
                     style={{ background: activeGroup === g.id ? "#1B4B43" : "#FFFFFF", color: activeGroup === g.id ? "#fff" : "#5B5344", border: "1px solid " + (activeGroup === g.id ? "#1B4B43" : "#E8E0CE") }}>
@@ -1483,8 +1566,9 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
                 ))}
               </div>
             )}
+            {showCategoryGrid && (
             <div className="grid grid-cols-4 gap-2">
-              {allCategories.filter((c) => categoryTabId(c) === (type === "income" ? "income" : activeGroup)).map((cat) => {
+              {selectableCats(type === "income" ? "income" : activeGroup).map((cat) => {
                 const isCustom = cat.id.startsWith("custom_");
                 return (
                   <button key={cat.id} onClick={() => setCategory(cat.id)}
@@ -1500,13 +1584,14 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
                   </button>
                 );
               })}
-              {!showAddCategory && (
+              {!showAddCategory && canAddCategory && (
                 <button onClick={openAddCategoryPanel} className="flex flex-col items-center justify-center gap-1 py-2.5 rounded-xl transition" style={{ background: "#FFFFFF", border: "1px dashed #C9BD98" }}>
                   <span className="text-base" style={{ color: "#9C9280" }}>＋</span>
                   <span className="text-[9px] font-medium text-center leading-tight px-1" style={{ color: "#9C9280" }}>{t("addCategory")}</span>
                 </button>
               )}
             </div>
+            )}
             {showAddCategory && (
               <div className="mt-2 p-3 rounded-xl" style={{ background: "#FFFFFF", border: "1px solid #E8E0CE" }}>
                 <p className="text-xs font-semibold mb-2" style={{ color: "#1F2A24" }}>{editingCategoryId ? t("editCategory") : t("addCategory")}</p>
