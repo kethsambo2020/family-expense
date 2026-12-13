@@ -1,7 +1,7 @@
 /* =========================================================================
    family-expense Worker
    - Serves the static app (public/index.html) via env.ASSETS
-   - Handles /api/users, /api/entries, /api/categories against D1 (env.DB)
+   - Handles /api/users, /api/entries, /api/categories, /api/savings, /api/budget_plans against D1 (env.DB)
    ========================================================================= */
 
 function json(data, init = {}) {
@@ -71,6 +71,13 @@ async function handleApi(request, env, url) {
     } else {
       if (method === "PUT") return updateSavings(request, env, id);
       if (method === "DELETE") return deleteSavings(env, id);
+    }
+  }
+
+  if (resource === "budget_plans") {
+    if (!id) {
+      if (method === "GET") return listBudgetPlans(env);
+      if (method === "POST") return saveBudgetPlans(request, env);
     }
   }
 
@@ -235,4 +242,48 @@ async function updateSavings(request, env, id) {
 async function deleteSavings(env, id) {
   await env.DB.prepare("DELETE FROM savings WHERE id = ?").bind(id).run();
   return json({ ok: true });
+}
+
+/* ---- budget plans ----
+   Each row sets the monthly plan amount of one budget line (item_key) from the month
+   effective_from ("YYYY-MM") onwards. The plan for a month is the latest row whose
+   effective_from is on or before that month; earlier months keep their old amounts. */
+async function listBudgetPlans(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, item_key AS itemKey, amount, effective_from AS effectiveFrom,
+            updated_by AS updatedBy, created_at AS createdAt
+     FROM budget_plans ORDER BY effective_from ASC, id ASC`
+  ).all();
+  return json(results);
+}
+async function saveBudgetPlans(request, env) {
+  const data = await request.json();
+  const from = String(data.effectiveFrom || "");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(from)) {
+    return json({ error: "invalid effectiveFrom (use YYYY-MM)" }, { status: 400 });
+  }
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (items.length === 0 || items.length > 60) {
+    return json({ error: "items required" }, { status: 400 });
+  }
+  const createdAt = Date.now();
+  const updatedBy = String(data.updatedBy || "").slice(0, 80);
+  const statements = [];
+  for (const it of items) {
+    const key = String(it.itemKey || "");
+    const amount = Number(it.amount);
+    if (!key || key.length > 80 || !Number.isFinite(amount) || amount < 0) {
+      return json({ error: "invalid item" }, { status: 400 });
+    }
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO budget_plans (item_key, amount, effective_from, updated_by, created_at)
+         VALUES (?,?,?,?,?)
+         ON CONFLICT(item_key, effective_from)
+         DO UPDATE SET amount = excluded.amount, updated_by = excluded.updated_by, created_at = excluded.created_at`
+      ).bind(key, amount, from, updatedBy, createdAt)
+    );
+  }
+  await env.DB.batch(statements);
+  return json({ ok: true, saved: statements.length });
 }
