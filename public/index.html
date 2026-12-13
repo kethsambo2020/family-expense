@@ -182,6 +182,59 @@ function categoryTabId(cat) {
   return "other";
 }
 
+// ---- Editing / deleting categories ----
+// Built-in categories live in the code, so a change to one is stored as a row in the
+// `categories` table with the SAME id (it overrides name/icon). A deleted built-in is
+// stored as a row whose `en` is DELETED_MARK; it disappears from the pickers while old
+// records that still use it keep showing its name.
+const DELETED_MARK = "__deleted__";
+
+function mergeCategories(customRows) {
+  const rows = new Map((customRows || []).map((c) => [c.id, c]));
+  const builtinIds = new Set(CATEGORIES.map((c) => c.id));
+  const merged = CATEGORIES.map((c) => {
+    const o = rows.get(c.id);
+    if (!o) return c;
+    if (o.en === DELETED_MARK) return { ...c, deleted: true };
+    return { ...c, icon: o.icon || c.icon, en: o.en || c.en, kh: o.kh || c.kh };
+  });
+  const own = (customRows || []).filter((c) => !builtinIds.has(c.id));
+  return [...merged, ...own];
+}
+
+async function apiSend(method, path, body) {
+  const res = await fetch(API_BASE + path, {
+    method, headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(method + " " + path + " failed (" + res.status + ")");
+  return res;
+}
+
+// Rename / change the icon of any category (built-in or custom).
+async function saveCategoryEdit(id, data) {
+  const builtin = CATEGORIES.find((c) => c.id === id);
+  if (builtin) {
+    await apiSend("POST", "/categories", { id, icon: data.icon, en: data.en, kh: data.kh, color: builtin.color });
+  } else {
+    await apiSend("PUT", "/categories/" + id, data);
+  }
+}
+
+// Delete a category. Records that use it are first moved to `moveToId`, so nothing is orphaned.
+async function removeCategory(id, moveToId, entries) {
+  const used = (entries || []).filter((e) => e.category === id);
+  if (used.length > 0) {
+    if (!moveToId) throw new Error("moveToId required");
+    for (const e of used) await apiSend("PUT", "/entries/" + e.id, { category: moveToId });
+  }
+  if (CATEGORIES.some((c) => c.id === id)) {
+    await apiSend("POST", "/categories", { id, icon: "•", en: DELETED_MARK, kh: DELETED_MARK, color: "#999999" });
+  } else {
+    await apiSend("DELETE", "/categories/" + id);
+  }
+}
+
 const MONTHS = [
   { en: "January", kh: "មករា" }, { en: "February", kh: "កុម្ភៈ" },
   { en: "March", kh: "មីនា" }, { en: "April", kh: "មេសា" },
@@ -243,6 +296,14 @@ const T = {
   addCategory: { en: "Add category", kh: "បន្ថែមចំណាត់ថ្នាក់" },
   editCategory: { en: "Edit category", kh: "កែសម្រួលចំណាត់ថ្នាក់" },
   categoryName: { en: "Category name", kh: "ឈ្មោះចំណាត់ថ្នាក់" },
+  deleteCategory: { en: "Delete this category", kh: "លុបចំណាត់ថ្នាក់នេះ" },
+  deleteCategoryAsk: { en: "Delete", kh: "តើលុប" },
+  deleteCategoryConfirm: { en: "Yes, delete", kh: "បាទ/ចាស លុប" },
+  moveRecordsTo: { en: "Move its records to", kh: "ផ្ទេរកត់ត្រាទៅ" },
+  moveRecordsCount: { en: "records", kh: "កត់ត្រា" },
+  noMoveTarget: { en: "No other sub-category to move its records to. Add one first.", kh: "គ្មាន sub ផ្សេងសម្រាប់ផ្ទេរកត់ត្រា។ សូមបន្ថែម sub ថ្មីជាមុនសិន។" },
+  cannotDeletePlanned: { en: "This one is used in the budget plan, so it cannot be deleted (you can still rename it).", kh: "ប្រើក្នុងគម្រោងថវិកា មិនអាចលុបបានទេ (កែឈ្មោះបាន)។" },
+  categoryDeleteError: { en: "Could not delete. Please try again.", kh: "លុបមិនបាន។ សូមព្យាយាមម្តងទៀត។" },
   chooseIcon: { en: "Choose an icon", kh: "ជ្រើសរើស Icon" },
   navHome: { en: "Home", kh: "ទំព័រដើម" },
   navRecord: { en: "Record", kh: "កត់ត្រា" },
@@ -424,7 +485,7 @@ function App() {
   useEffect(() => { saveLocal("ledger-lang", lang); }, [lang]);
   useEffect(() => { saveLocal("ledger-session", sessionUserId); }, [sessionUserId]);
 
-  const allCategories = useMemo(() => [...CATEGORIES, ...customCategories], [customCategories]);
+  const allCategories = useMemo(() => mergeCategories(customCategories), [customCategories]);
   const currentUser = useMemo(() => users.find((u) => u.id === sessionUserId) || null, [users, sessionUserId]);
 
   /* ---- Users / auth ---- */
@@ -475,9 +536,12 @@ function App() {
     await refetchCategories();
   }
   async function handleEditCategory(id, data) {
-    await fetch(API_BASE + "/categories/" + id, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
-    });
+    await saveCategoryEdit(id, data);
+    await refetchCategories();
+  }
+  async function handleDeleteCategory(id, moveToId) {
+    await removeCategory(id, moveToId, entries);
+    await refetchEntries();
     await refetchCategories();
   }
 
@@ -670,6 +734,7 @@ function App() {
       {showForm && (
         <EntryForm lang={lang} t={t} initial={editingTx} allCategories={allCategories} savings={savings} users={users}
           currentUser={currentUser} onAddCategory={handleAddCategory} onEditCategory={handleEditCategory}
+          entries={entries} onDeleteCategory={handleDeleteCategory}
           onSave={handleSave} onClose={() => { setShowForm(false); setEditingTx(null); }}
           onDelete={editingTx ? () => setConfirmDeleteId(editingTx.id) : null} />
       )}
@@ -1893,7 +1958,7 @@ function SavingsGoalForm({ lang, t, initial, onSave, onClose, onDelete }) {
 /* =========================================================================
    ENTRY FORM (sheet)
    ========================================================================= */
-function EntryForm({ lang, t, initial, allCategories, currentUser, savings, users, onAddCategory, onEditCategory, onSave, onClose, onDelete }) {
+function EntryForm({ lang, t, initial, allCategories, currentUser, savings, users, onAddCategory, onEditCategory, entries, onDeleteCategory, onSave, onClose, onDelete }) {
   const [type, setType] = useState(initial?.type || "expense");
   const [amount, setAmount] = useState(initial?.amount ? String(initial.amount) : "");
   const [currency, setCurrency] = useState(initial?.currency || "USD");
@@ -1906,7 +1971,7 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
   //  - a main WITHOUT subs: the main itself (so there is nothing else to choose)
   // When editing a record that uses an old category, that category stays selectable.
   function selectableCats(tabId) {
-    const inTab = allCategories.filter((c) => categoryTabId(c) === tabId);
+    const inTab = allCategories.filter((c) => categoryTabId(c) === tabId && !c.deleted);
     const group = EXPENSE_SUBGROUPS.find((g) => g.id === tabId);
     let list;
     if (tabId === "income" || (group && group.legacy)) list = inTab;
@@ -1937,6 +2002,10 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
   const [editingCategoryId, setEditingCategoryId] = useState(null);
   const [newCatIcon, setNewCatIcon] = useState("");
   const [newCatName, setNewCatName] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moveTo, setMoveTo] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [linkSavings, setLinkSavings] = useState(false);
   const [savingsLabel, setSavingsLabel] = useState("");
   const [autoDetected, setAutoDetected] = useState(false);
@@ -2002,6 +2071,30 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
   }
   function closeCategoryPanel() {
     setShowAddCategory(false); setEditingCategoryId(null); setNewCatIcon(""); setNewCatName("");
+    setConfirmDelete(false); setDeleteError(""); setDeleting(false);
+  }
+
+  // Delete the category being edited. Its records (if any) move to another sub-category first.
+  const editingCat = editingCategoryId ? allCategories.find((c) => c.id === editingCategoryId) : null;
+  const usedCount = editingCat ? (entries || []).filter((e) => e.category === editingCat.id).length : 0;
+  const moveTargets = editingCat ? selectableCats(currentTab).filter((c) => c.id !== editingCat.id && !c.isMain && !c.deleted) : [];
+  const effectiveMoveTo = moveTargets.some((c) => c.id === moveTo) ? moveTo : (moveTargets[0] ? moveTargets[0].id : "");
+  const plannedIds = new Set(Object.values(BUDGET_SUB_PLAN).flat().map((p) => p.id));
+  const canDeleteEditing = !!editingCat && !editingCat.isMain && !plannedIds.has(editingCat.id);
+  async function confirmDeleteCategory() {
+    if (!editingCat || deleting) return;
+    setDeleting(true); setDeleteError("");
+    try {
+      await onDeleteCategory(editingCat.id, usedCount > 0 ? effectiveMoveTo : null);
+      if (category === editingCat.id) {
+        const fallback = usedCount > 0 ? effectiveMoveTo : (moveTargets[0] ? moveTargets[0].id : "");
+        if (fallback) setCategory(fallback);
+      }
+      closeCategoryPanel();
+    } catch (e) {
+      setDeleteError(t("categoryDeleteError"));
+      setDeleting(false);
+    }
   }
   function saveCategory() {
     if (!newCatName.trim()) return;
@@ -2069,12 +2162,12 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
             {showCategoryGrid && (
             <div className="grid grid-cols-4 gap-2">
               {selectableCats(type === "income" ? "income" : activeGroup).map((cat) => {
-                const isCustom = cat.id.startsWith("custom_");
+                const canEditCat = !cat.isMain;
                 return (
                   <button key={cat.id} onClick={() => setCategory(cat.id)}
                     className="relative flex flex-col items-center justify-center gap-1 py-2.5 rounded-xl transition"
                     style={{ background: category === cat.id ? cat.color + "22" : "#FFFFFF", border: "1px solid " + (category === cat.id ? cat.color : "#E8E0CE") }}>
-                    {isCustom && (
+                    {canEditCat && (
                       <span onClick={(e) => openEditCategoryPanel(cat, e)}
                         className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px]"
                         style={{ background: "#1B4B43", color: "#fff" }}>✎</span>
@@ -2111,6 +2204,47 @@ function EntryForm({ lang, t, initial, allCategories, currentUser, savings, user
                   <button onClick={closeCategoryPanel} className="flex-1 py-2 rounded-lg text-xs font-medium" style={{ background: "#F0ECE0", color: "#5B5344" }}>{t("cancel")}</button>
                   <button onClick={saveCategory} className="flex-1 py-2 rounded-lg text-xs font-semibold text-white" style={{ background: "#1B4B43" }}>{t("save")}</button>
                 </div>
+
+                {editingCat && (
+                  <div className="mt-3 pt-3" style={{ borderTop: "1px dashed #E8E0CE" }}>
+                    {!canDeleteEditing ? (
+                      <p className="text-[10px] leading-snug" style={{ color: "#9C9280" }}>{t("cannotDeletePlanned")}</p>
+                    ) : !confirmDelete ? (
+                      <button type="button" onClick={() => { setConfirmDelete(true); setMoveTo(moveTargets[0] ? moveTargets[0].id : ""); }}
+                        className="text-xs font-semibold" style={{ color: "#B5443C" }}>🗑 {t("deleteCategory")}</button>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-xs font-medium" style={{ color: "#1F2A24" }}>
+                          {t("deleteCategoryAsk")} {editingCat.icon} {lang === "kh" ? editingCat.kh : editingCat.en}?
+                        </p>
+                        {usedCount > 0 && (moveTargets.length > 0 ? (
+                          <div>
+                            <label className="text-[10px] font-medium mb-1 block" style={{ color: "#8A7C56" }}>
+                              {t("moveRecordsTo")} ({usedCount} {t("moveRecordsCount")})
+                            </label>
+                            <select value={effectiveMoveTo} onChange={(e) => setMoveTo(e.target.value)}
+                              className="w-full px-3 py-2 rounded-lg text-xs outline-none" style={{ background: "#FAF7F0", border: "1px solid #E8E0CE", color: "#1F2A24" }}>
+                              {moveTargets.map((c) => <option key={c.id} value={c.id}>{c.icon} {lang === "kh" ? c.kh : c.en}</option>)}
+                            </select>
+                          </div>
+                        ) : (
+                          <p className="text-[10px]" style={{ color: "#B5443C" }}>{t("noMoveTarget")}</p>
+                        ))}
+                        {deleteError && <p className="text-[10px]" style={{ color: "#B5443C" }}>{deleteError}</p>}
+                        <div className="flex gap-2">
+                          <button type="button" onClick={() => { setConfirmDelete(false); setDeleteError(""); }}
+                            className="flex-1 py-2 rounded-lg text-xs font-medium" style={{ background: "#F0ECE0", color: "#5B5344" }}>{t("cancel")}</button>
+                          <button type="button" onClick={confirmDeleteCategory}
+                            disabled={deleting || (usedCount > 0 && moveTargets.length === 0)}
+                            className="flex-1 py-2 rounded-lg text-xs font-semibold text-white"
+                            style={{ background: "#B5443C", opacity: (deleting || (usedCount > 0 && moveTargets.length === 0)) ? 0.45 : 1 }}>
+                            {t("deleteCategoryConfirm")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
