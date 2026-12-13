@@ -258,6 +258,16 @@ const T = {
   budgetTotal: { en: "Total", kh: "សរុប" },
   budgetUnassigned: { en: "Not assigned to a sub-category", kh: "មិនទាន់បែងចែក sub" },
   budgetOther: { en: "Other (not in the plan)", kh: "ផ្សេងៗ (មិនមានក្នុងគម្រោង)" },
+  budgetEdit: { en: "Edit plan", kh: "កែគម្រោង" },
+  budgetEditTitle: { en: "Edit budget plan", kh: "កែសម្រួលគម្រោងថវិកា" },
+  budgetFrom: { en: "Applies from", kh: "មានសុពលភាពចាប់ពីខែ" },
+  budgetFromHint: { en: "Earlier months keep their old plan. Later months follow the new amounts.", kh: "ខែមុនៗ រក្សាគម្រោងចាស់។ ខែនេះ និងខែក្រោយៗ ប្រើចំនួនថ្មី។" },
+  budgetSave: { en: "Save", kh: "រក្សាទុក" },
+  budgetCancel: { en: "Cancel", kh: "បោះបង់" },
+  budgetNoChange: { en: "No changes yet", kh: "មិនទាន់មានការផ្លាស់ប្តូរ" },
+  budgetChanged: { en: "changed", kh: "ចំនួនដែលកែ" },
+  budgetSaveError: { en: "Could not save. Make sure the budget_plans table was added in D1 and worker.js was updated.", kh: "រក្សាទុកមិនបាន។ សូមប្រាកដថាបានបន្ថែមតារាង budget_plans ក្នុង D1 និងបានអាប់ដេត worker.js រួចហើយ។" },
+  budgetMemberNote: { en: "Actual shows the selected member only; the plan is for the whole family.", kh: "ជាក់ស្តែង គិតតែសមាជិកដែលបានជ្រើស ចំណែកគម្រោងជារបស់ទាំងគ្រួសារ។" },
   budgetNote: { en: "Monthly plan from Saving Plan 2027 · all family members", kh: "គម្រោងប្រចាំខែ ពី Saving Plan 2027 · សមាជិកគ្រួសារទាំងអស់" },
   savingsGoals: { en: "Savings records", kh: "កំណត់ត្រាការសន្សំ" },
   newSavingsGoal: { en: "New savings record", kh: "កត់ត្រាការសន្សំថ្មី" },
@@ -387,6 +397,7 @@ function App() {
   const [entries, entriesLoaded, refetchEntries] = useApiCollection("/entries", 4000);
   const [customCategories, categoriesLoaded, refetchCategories] = useApiCollection("/categories", 15000);
   const [savings, savingsLoaded, refetchSavings] = useApiCollection("/savings", 5000);
+  const [budgetPlans, , refetchBudgetPlans] = useApiCollection("/budget_plans", 15000);
 
   const [showForm, setShowForm] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
@@ -463,6 +474,16 @@ function App() {
       method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
     });
     await refetchCategories();
+  }
+
+  /* ---- Budget plan amounts (effective from a month onwards) ---- */
+  async function handleSaveBudgetPlans(effectiveFrom, items) {
+    const res = await fetch(API_BASE + "/budget_plans", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ effectiveFrom, items, updatedBy: currentUser ? currentUser.name : "" }),
+    });
+    if (!res.ok) throw new Error("save failed");
+    await refetchBudgetPlans();
   }
 
   /* ---- Savings goals ---- */
@@ -610,7 +631,11 @@ function App() {
             />
           )}
           {page === "budget" && (
-            <BudgetPage t={t} lang={lang} entries={entries} allCategories={allCategories} years={years} />
+            <BudgetPage
+              t={t} lang={lang} entries={entries} allCategories={allCategories} years={years}
+              users={users} budgetPlans={budgetPlans}
+              canEdit={currentUser.role === "admin"} onSavePlans={handleSaveBudgetPlans}
+            />
           )}
           {page === "accounts" && currentUser.role === "admin" && (
             <AccountsPage
@@ -1278,12 +1303,25 @@ const BUDGET_SUB_PLAN = {
   ],
 };
 
-function BudgetPage({ t, lang, entries, allCategories, years }) {
+function BudgetPage({ t, lang, entries, allCategories, years, users, budgetPlans, canEdit, onSavePlans }) {
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth());
   const [year, setYear] = useState(now.getFullYear());
   const yearOptions = Array.from(new Set([...(years || []), now.getFullYear(), now.getFullYear() + 1, year])).sort();
   const r2 = (n) => Math.round(n * 100) / 100;
+  const [member, setMember] = useState("all");
+  const [showEdit, setShowEdit] = useState(false);
+
+  // Plan amount of one line for a given month: the latest saved change that
+  // starts on or before that month, otherwise the default amount from the PDF.
+  function planFor(itemKey, fallback, y, m) {
+    const monthKey = y + "-" + String(m + 1).padStart(2, "0");
+    let best = null;
+    (budgetPlans || []).forEach((p) => {
+      if (p.itemKey === itemKey && p.effectiveFrom <= monthKey && (!best || p.effectiveFrom > best.effectiveFrom)) best = p;
+    });
+    return best ? Number(best.amount) : fallback;
+  }
 
   const data = useMemo(() => {
     const catById = new Map(allCategories.map((c) => [c.id, c]));
@@ -1293,6 +1331,7 @@ function BudgetPage({ t, lang, entries, allCategories, years }) {
     entries.forEach((tx) => {
       if (tx.type !== "expense") return;
       if (tx.currency && tx.currency !== "USD") return;
+      if (member !== "all" && tx.createdByUserId !== member) return;
       const d = new Date(tx.date);
       if (d.getMonth() !== month || d.getFullYear() !== year) return;
       const amt = Number(tx.amount);
@@ -1308,7 +1347,7 @@ function BudgetPage({ t, lang, entries, allCategories, years }) {
     // Money-out mains without subs
     const spendRows = BUDGET_MAIN_PLAN.map((p) => {
       const g = groupOf(p.id);
-      return { key: p.id, icon: g.icon, label: nameOf(g), plan: p.plan, actual: r2(byTab.get(p.id) || 0) };
+      return { key: p.id, icon: g.icon, label: nameOf(g), plan: planFor(p.id, p.plan, year, month), actual: r2(byTab.get(p.id) || 0) };
     });
 
     // The two saving mains with their subs
@@ -1318,7 +1357,7 @@ function BudgetPage({ t, lang, entries, allCategories, years }) {
       const plannedIds = new Set(planned.map((p) => p.id));
       const rows = planned.map((p) => {
         const c = catById.get(p.id);
-        return { key: p.id, icon: c ? c.icon : "•", label: c ? nameOf(c) : p.id, plan: p.plan, actual: r2(byCat.get(p.id) || 0) };
+        return { key: p.id, icon: c ? c.icon : "•", label: c ? nameOf(c) : p.id, plan: planFor(p.id, p.plan, year, month), actual: r2(byCat.get(p.id) || 0) };
       });
       // custom subs the family added later (only shown once they have spending)
       allCategories.forEach((c) => {
@@ -1344,7 +1383,26 @@ function BudgetPage({ t, lang, entries, allCategories, years }) {
     // money-out that belongs to none of the planned rows (e.g. old categories)
     const other = r2(totalActual - spendActual - saveActual);
     return { spendRows, savingGroups, spendPlan, spendActual, savePlan, saveActual, other };
-  }, [entries, allCategories, month, year, lang]);
+  }, [entries, allCategories, month, year, lang, member, budgetPlans]);
+
+  // Lines that can be edited, grouped for the edit window.
+  function buildEditGroups() {
+    const catById = new Map(allCategories.map((c) => [c.id, c]));
+    const nameOf = (o) => (lang === "kh" ? o.kh : o.en);
+    const groupOf = (id) => EXPENSE_SUBGROUPS.find((g) => g.id === id);
+    const groups = [{
+      title: t("budgetSpending"),
+      items: BUDGET_MAIN_PLAN.map((p) => { const g = groupOf(p.id); return { key: p.id, fallback: p.plan, icon: g.icon, label: nameOf(g) }; }),
+    }];
+    ["sinking", "capitalize"].forEach((gid) => {
+      const g = groupOf(gid);
+      groups.push({
+        title: g.icon + " " + nameOf(g),
+        items: BUDGET_SUB_PLAN[gid].map((p) => { const c = catById.get(p.id); return { key: p.id, fallback: p.plan, icon: c ? c.icon : "•", label: c ? nameOf(c) : p.id }; }),
+      });
+    });
+    return groups;
+  }
 
   // Comparison for one row. Spending: staying under plan is good.
   // Saving: reaching the plan is good.
@@ -1440,8 +1498,31 @@ function BudgetPage({ t, lang, entries, allCategories, years }) {
           style={{ background: "#FFFFFF", border: "1px solid #E8E0CE", color: "#217346" }}>
           📊 {t("exportExcel")}
         </button>
+        {canEdit && (
+          <button type="button" onClick={() => setShowEdit(true)}
+            className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 ml-auto"
+            style={{ background: "#1B4B43", color: "#fff" }}>
+            ✎ {t("budgetEdit")}
+          </button>
+        )}
       </div>
-      <p className="text-[11px]" style={{ color: "#9C9280" }}>{t("budgetNote")}</p>
+
+      <div className="flex flex-wrap gap-2 items-center">
+        <span className="text-xs font-medium flex-shrink-0" style={{ color: "#8A7C56" }}>{t("filterMember")}:</span>
+        <button onClick={() => setMember("all")}
+          className="px-3 py-1.5 rounded-full text-xs font-medium transition"
+          style={{ background: member === "all" ? "#1B4B43" : "#FFFFFF", color: member === "all" ? "#fff" : "#5B5344", border: "1px solid #E8E0CE" }}>
+          {t("all")}
+        </button>
+        {(users || []).map((u) => (
+          <button key={u.id} onClick={() => setMember(u.id)}
+            className="px-3 py-1.5 rounded-full text-xs font-medium transition"
+            style={{ background: member === u.id ? "#1B4B43" : "#FFFFFF", color: member === u.id ? "#fff" : "#5B5344", border: "1px solid #E8E0CE" }}>
+            {u.name}
+          </button>
+        ))}
+      </div>
+      <p className="text-[11px]" style={{ color: "#9C9280" }}>{member === "all" ? t("budgetNote") : t("budgetMemberNote")}</p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {[
@@ -1486,6 +1567,119 @@ function BudgetPage({ t, lang, entries, allCategories, years }) {
         {data.other > 0.004 && (
           <Row r={{ key: "other", icon: "•", label: t("budgetOther"), plan: 0, actual: data.other }} kind="spend" />
         )}
+      </div>
+
+      {showEdit && (
+        <BudgetEditModal
+          t={t} lang={lang} groups={buildEditGroups()} planFor={planFor}
+          initMonth={month} initYear={year} yearOptions={yearOptions}
+          onClose={() => setShowEdit(false)} onSave={onSavePlans}
+        />
+      )}
+    </div>
+  );
+}
+
+// Window for changing plan amounts. A change applies from the chosen month onwards;
+// earlier months keep the amounts they had.
+function BudgetEditModal({ t, lang, groups, planFor, initMonth, initYear, yearOptions, onClose, onSave }) {
+  const [fromMonth, setFromMonth] = useState(initMonth);
+  const [fromYear, setFromYear] = useState(initYear);
+  const seed = (y, m) => {
+    const o = {};
+    groups.forEach((g) => g.items.forEach((it) => { o[it.key] = String(planFor(it.key, it.fallback, y, m)); }));
+    return o;
+  };
+  const [values, setValues] = useState(() => seed(initYear, initMonth));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  function changeFrom(y, m) {
+    setFromYear(y); setFromMonth(m); setValues(seed(y, m)); setError("");
+  }
+
+  const changed = [];
+  let invalid = false;
+  let total = 0;
+  groups.forEach((g) => g.items.forEach((it) => {
+    const v = parseFloat(values[it.key]);
+    if (isNaN(v) || v < 0) { invalid = true; return; }
+    total += v;
+    const cur = planFor(it.key, it.fallback, fromYear, fromMonth);
+    if (Math.round(v * 100) !== Math.round(cur * 100)) changed.push({ itemKey: it.key, amount: Math.round(v * 100) / 100 });
+  }));
+
+  async function save() {
+    if (saving || invalid || changed.length === 0) return;
+    setSaving(true); setError("");
+    try {
+      await onSave(fromYear + "-" + String(fromMonth + 1).padStart(2, "0"), changed);
+      onClose();
+    } catch (e) {
+      setError(t("budgetSaveError"));
+      setSaving(false);
+    }
+  }
+
+  const selStyle = { background: "#FFFFFF", border: "1px solid #E8E0CE", color: "#1F2A24" };
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center fade-anim">
+      <div className="absolute inset-0" style={{ background: "rgba(27,42,36,0.5)" }} onClick={onClose} />
+      <div className="relative w-full max-w-md rounded-t-3xl sheet-anim max-h-[92vh] overflow-y-auto" style={{ background: "#FAF7F0" }}>
+        <div className="sticky top-0 flex items-center justify-between px-5 pt-5 pb-3 z-10" style={{ background: "#FAF7F0" }}>
+          <h2 className="text-base font-semibold" style={{ color: "#1F2A24" }}>{t("budgetEditTitle")}</h2>
+          <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: "#EFEAE0", color: "#5B5344" }}>✕</button>
+        </div>
+        <div className="px-5 pb-5 space-y-4">
+          <div>
+            <label className="text-xs font-medium mb-1.5 block" style={{ color: "#8A7C56" }}>{t("budgetFrom")}</label>
+            <div className="flex gap-2">
+              <select value={fromMonth} onChange={(e) => changeFrom(fromYear, Number(e.target.value))}
+                className="flex-1 px-3 py-2 rounded-xl text-sm outline-none" style={selStyle}>
+                {MONTHS.map((m, i) => <option key={i} value={i}>{lang === "kh" ? m.kh : m.en}</option>)}
+              </select>
+              <select value={fromYear} onChange={(e) => changeFrom(Number(e.target.value), fromMonth)}
+                className="px-3 py-2 rounded-xl text-sm outline-none" style={selStyle}>
+                {yearOptions.map((y) => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </div>
+            <p className="text-[10px] mt-1.5" style={{ color: "#9C9280" }}>{t("budgetFromHint")}</p>
+          </div>
+
+          {groups.map((g, gi) => (
+            <div key={gi}>
+              <div className="text-xs font-bold mb-1.5" style={{ color: "#3A2E0A" }}>{g.title}</div>
+              <div className="rounded-2xl overflow-hidden" style={{ background: "#FFFFFF", border: "1px solid #EFE9D8" }}>
+                {g.items.map((it, i) => (
+                  <div key={it.key} className="flex items-center gap-3 px-3 py-2" style={{ borderTop: i === 0 ? "none" : "1px solid #F3EEDE" }}>
+                    <div className="flex-1 min-w-0 text-xs leading-snug" style={{ color: "#1F2A24" }}>{it.icon} {it.label}</div>
+                    <div className="flex items-center rounded-lg px-2 flex-shrink-0" style={{ border: "1px solid #E8E0CE", background: "#FFFDF8" }}>
+                      <span className="text-xs mono" style={{ color: "#9C9280" }}>$</span>
+                      <input type="number" inputMode="decimal" min="0" step="0.01" value={values[it.key]}
+                        onChange={(e) => setValues((v) => ({ ...v, [it.key]: e.target.value }))}
+                        className="w-20 py-1.5 pl-1 text-sm mono text-right outline-none bg-transparent" style={{ color: "#1F2A24" }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          <div className="flex items-center justify-between text-xs" style={{ color: "#5B5344" }}>
+            <span className="font-semibold">{t("budgetTotal")}: <span className="mono">{fmt(total, "USD")}</span></span>
+            <span style={{ color: changed.length ? "#1B4B43" : "#9C9280" }}>{changed.length ? t("budgetChanged") + ": " + changed.length : t("budgetNoChange")}</span>
+          </div>
+          {error && <div className="text-xs rounded-xl px-3 py-2" style={{ background: "#FBEAE8", color: "#B5443C" }}>{error}</div>}
+
+          <div className="flex gap-2 pt-1">
+            <button onClick={onClose} className="flex-1 py-3 rounded-xl text-sm font-semibold" style={{ background: "#EFEAE0", color: "#5B5344" }}>{t("budgetCancel")}</button>
+            <button onClick={save} disabled={saving || invalid || changed.length === 0}
+              className="flex-1 py-3 rounded-xl text-sm font-semibold text-white"
+              style={{ background: "#1B4B43", opacity: (saving || invalid || changed.length === 0) ? 0.45 : 1 }}>
+              {t("budgetSave")}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
